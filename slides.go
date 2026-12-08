@@ -30,6 +30,7 @@ type Slide struct {
 	Title       string
 	Content     []string
 	Notes       []string
+	ThemeClass  string
 }
 
 func (s Slide) ContentAsHtml() string {
@@ -40,6 +41,20 @@ func (s Slide) ContentAsHtml() string {
 func (s Slide) NotesAsHtml() string {
 	mergedLines := strings.Join(s.Notes, "\n")
 	return renderHTML(mergedLines)
+}
+
+// ClassAttr returns the CSS classes for the slide container,
+// joined cleanly: "title-slide" for the front page plus any
+// per-slide theme class set via a `<!-- theme: NAME -->` directive.
+func (s Slide) ClassAttr() string {
+	classes := make([]string, 0, 2)
+	if s.IsFrontPage {
+		classes = append(classes, "title-slide")
+	}
+	if s.ThemeClass != "" {
+		classes = append(classes, s.ThemeClass)
+	}
+	return strings.Join(classes, " ")
 }
 
 func generateSlides(outDir string, inputMd string, theme string, hljsTheme string) error {
@@ -153,10 +168,11 @@ func renderHTML(mergedLines string) string {
 }
 
 var (
-	h1         = regexp.MustCompile(`^[\s]*#\s.*$`)
-	h2         = regexp.MustCompile(`^[\s]*##\s.*$`)
-	startNotes = regexp.MustCompile("^:notes-start")
-	endNotes   = regexp.MustCompile("^:notes-end")
+	h1            = regexp.MustCompile(`^[\s]*#\s.*$`)
+	h2            = regexp.MustCompile(`^[\s]*##\s.*$`)
+	startNotes    = regexp.MustCompile("^:notes-start")
+	endNotes      = regexp.MustCompile("^:notes-end")
+	themeDirective = regexp.MustCompile(`<!--\s*theme:\s*([A-Za-z0-9_-]+)\s*-->`)
 )
 
 func split(md io.Reader) ([]Slide, error) {
@@ -263,6 +279,10 @@ func split(md io.Reader) ([]Slide, error) {
 			slide = Slide{
 				IsFrontPage: false,
 				Title:       normalizedTitle,
+			}
+		case onSlide && themeDirective.Match(curLine):
+			if m := themeDirective.FindSubmatch(curLine); m != nil {
+				slide.ThemeClass = string(m[1])
 			}
 		case onSlide:
 			slide.Content = append(slide.Content, string(curLine))
