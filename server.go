@@ -15,6 +15,7 @@ type Server struct {
 	slides      []Slide
 	theme       string
 	hljsTheme   string
+	inputMd     string
 	mu          sync.RWMutex
 	slideNum    int
 	broadcaster *Broadcaster
@@ -51,6 +52,7 @@ func startServer(inputMd string, host string, port int, theme string, hljsTheme 
 	}
 
 	srv := NewServer(slides, theme, hljsTheme)
+	srv.inputMd = inputMd
 	mux := http.NewServeMux()
 	mux.Handle("/libs/", http.StripPrefix("/libs/", http.FileServer(http.FS(libs))))
 	mux.Handle("/assets/", http.FileServer(http.Dir(filepath.Dir(inputMd))))
@@ -83,11 +85,42 @@ func (s *Server) changeSlide(delta int) int {
 }
 
 func (s *Server) viewer(w http.ResponseWriter, r *http.Request) {
+	s.reloadSlides()
 	s.serveSlide(w, s.currentSlide(), false)
 }
 
 func (s *Server) presenter(w http.ResponseWriter, r *http.Request) {
+	s.reloadSlides()
 	s.serveSlide(w, s.currentSlide(), true)
+}
+
+// reloadSlides re-reads the markdown source so edits to deck.md
+// show up without a server restart. On a parse error the previous
+// slides stay live.
+func (s *Server) reloadSlides() {
+	if s.inputMd == "" {
+		return
+	}
+	inFile, err := os.Open(s.inputMd)
+	if err != nil {
+		log.Printf("reload slides: %v", err)
+		return
+	}
+	slides, err := split(inFile)
+	inFile.Close()
+	if err != nil {
+		log.Printf("reload slides: %v", err)
+		return
+	}
+	if len(slides) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.slides = slides
+	if s.slideNum > len(slides) {
+		s.slideNum = len(slides)
+	}
 }
 
 func (s *Server) next(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +132,7 @@ func (s *Server) prev(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) changeSlideHandler(w http.ResponseWriter, delta int) {
+	s.reloadSlides()
 	current := s.changeSlide(delta)
 
 	s.broadcaster.Publish(current)
@@ -106,7 +140,16 @@ func (s *Server) changeSlideHandler(w http.ResponseWriter, delta int) {
 }
 
 func (s *Server) serveSlide(w http.ResponseWriter, slideNum int, isPresenter bool) {
-	slide, err := renderSlide(s.slides[slideNum-1], isPresenter, slideNum, len(s.slides), s.theme, s.hljsTheme)
+	s.mu.RLock()
+	count := len(s.slides)
+	s.mu.RUnlock()
+	if slideNum > count {
+		slideNum = count
+	}
+	if slideNum < 1 {
+		slideNum = 1
+	}
+	slide, err := renderSlide(s.slides[slideNum-1], isPresenter, slideNum, count, s.theme, s.hljsTheme)
 	if err != nil {
 		log.Printf("render slide %d: %v", slideNum, err)
 		http.Error(w, "Failed to render slide", http.StatusInternalServerError)
