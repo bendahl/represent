@@ -40,10 +40,43 @@ Besides this, here are some things to note:
 
 For more details see the `example/example.md` file in this repository. It contains examples for the above-mentioned features and is used for basic testing.
 
+### Per-slide layouts and theme variants
+
+A presentation can keep one stylesheet while giving individual slides different
+layouts. Add a directive to a slide's Markdown:
+
+```markdown
+## Two related ideas
+
+<!-- theme: two-columns -->
+
+Slide content goes here.
+```
+
+The directive adds `two-columns` to that slide's `#slide` element, so a custom
+stylesheet can target it with `#slide.two-columns`. It does not appear in the
+rendered content. On title slides, the class is combined with `title-slide`.
+
+Names may contain letters, numbers, hyphens and underscores. Each directive applies
+only to its own slide; the last directive on that slide wins. Directives in fenced
+code blocks, HTML code blocks or speaker notes do not set the slide's theme.
+The same classes are available in presenter view, audience view and static exports.
+
 ### Presenting
 The presentation can be started by the following command:
 
 > ./represent present -in <path/to/md/file> -host <hostname|IP> -port <portnumber>
+
+While the server is running, it re-reads the input Markdown when presenter or
+audience pages are requested and when moving to the next or previous slide. Edit
+the source, then refresh or navigate to see the changes without restarting the
+server. The current position is retained, or clamped to the last slide if the deck
+gets shorter. If the source cannot be read or parsed, or temporarily has no slide
+headings, the last successfully loaded deck stays available.
+
+This is request-time reload, not a file watcher: saving alone does not push an
+update to idle browser windows. Slide navigation still synchronizes audience
+windows through the existing event stream.
 
 **Note that hostname and portname are optional parameters.**
 
@@ -96,4 +129,4 @@ Further improvements to the code structure and more tests will be added as time 
 
 ## Contributing
 At this point in time I'm not accepting any pull requests. Neither will I accept any feature nor change requests.
-Feel free to fork and modify this program as you wish, hoẃever.
+Feel free to fork and modify this program as you wish, however.

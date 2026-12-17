@@ -40,7 +40,7 @@
 {{ end }}
 
 <div id="slide"
-     class="{{ if .Slide.IsFrontPage }}title-slide{{ end }}"
+     class="{{ .Slide.ClassAttr }}"
      hx-swap-oob="outerHTML">
 
     {{ if .Slide.IsFrontPage }}
