@@ -129,4 +129,4 @@ Further improvements to the code structure and more tests will be added as time 
 
 ## Contributing
 At this point in time I'm not accepting any pull requests. Neither will I accept any feature nor change requests.
-Feel free to fork and modify this program as you wish, hoẃever.
+Feel free to fork and modify this program as you wish, however.
