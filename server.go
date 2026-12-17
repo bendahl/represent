@@ -112,7 +112,16 @@ func (s *Server) reloadSlides() {
 		log.Printf("reload slides: %v", err)
 		return
 	}
-	if len(slides) == 0 {
+	// split returns an empty placeholder for input without a slide heading.
+	// A save that temporarily truncates the file must not blank the live deck.
+	hasSlide := false
+	for _, slide := range slides {
+		if slide.IsFrontPage || slide.Title != "" {
+			hasSlide = true
+			break
+		}
+	}
+	if !hasSlide {
 		return
 	}
 	s.mu.Lock()
@@ -142,14 +151,22 @@ func (s *Server) changeSlideHandler(w http.ResponseWriter, delta int) {
 func (s *Server) serveSlide(w http.ResponseWriter, slideNum int, isPresenter bool) {
 	s.mu.RLock()
 	count := len(s.slides)
-	s.mu.RUnlock()
+	if count == 0 {
+		s.mu.RUnlock()
+		http.Error(w, "No slides available", http.StatusServiceUnavailable)
+		return
+	}
 	if slideNum > count {
 		slideNum = count
 	}
 	if slideNum < 1 {
 		slideNum = 1
 	}
-	slide, err := renderSlide(s.slides[slideNum-1], isPresenter, slideNum, count, s.theme, s.hljsTheme)
+	// Select the slide and its total from one snapshot, then release the lock
+	// before rendering or writing the response.
+	selected := s.slides[slideNum-1]
+	s.mu.RUnlock()
+	slide, err := renderSlide(selected, isPresenter, slideNum, count, s.theme, s.hljsTheme)
 	if err != nil {
 		log.Printf("render slide %d: %v", slideNum, err)
 		http.Error(w, "Failed to render slide", http.StatusInternalServerError)

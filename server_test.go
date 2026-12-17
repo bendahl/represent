@@ -4,7 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -180,4 +183,109 @@ func TestServerEventsHandler(t *testing.T) {
 	if got := rec.Header().Get("X-Accel-Buffering"); got != "no" {
 		t.Errorf("X-Accel-Buffering = %q, want no", got)
 	}
+}
+
+func TestServerReloadsMarkdownOnRequests(t *testing.T) {
+	tests := []struct {
+		name    string
+		path    string
+		start   int
+		handler func(*Server, http.ResponseWriter, *http.Request)
+		want    string
+	}{
+		{"viewer", "/slides", 1, (*Server).viewer, "Updated title"},
+		{"presenter", "/presenter", 1, (*Server).presenter, "Updated title"},
+		{"next", "/next", 1, (*Server).next, "Updated second"},
+		{"previous", "/prev", 2, (*Server).prev, "Updated title"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "slides.md")
+			if err := os.WriteFile(path, []byte("# Updated title\nNew subtitle\n## Updated second\nNew content\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			srv := newTestServer()
+			srv.inputMd = path
+			srv.slideNum = tt.start
+			rec := httptest.NewRecorder()
+			tt.handler(srv, rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tt.want) {
+				t.Fatalf("request did not use edited Markdown: status %d, body %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestServerReloadKeepsLastGoodDeck(t *testing.T) {
+	for _, name := range []string{"missing file", "invalid notes", "empty file", "no headings"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "slides.md")
+			if err := os.WriteFile(path, []byte("# Warm title\nSubtitle\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			srv := newTestServer()
+			srv.inputMd = path
+			srv.reloadSlides()
+			var err error
+			switch name {
+			case "missing file":
+				err = os.Remove(path)
+			case "invalid notes":
+				err = os.WriteFile(path, []byte("# Broken\n:notes-start\n:notes-start\n"), 0600)
+			case "empty file":
+				err = os.WriteFile(path, nil, 0600)
+			case "no headings":
+				err = os.WriteFile(path, []byte("Still typing a title"), 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			srv.viewer(rec, httptest.NewRequest(http.MethodGet, "/slides", nil))
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Warm title") {
+				t.Fatalf("last good deck was not preserved: status %d, body %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestServerReloadClampsShortenedDeck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "slides.md")
+	if err := os.WriteFile(path, []byte("# Only slide\nContent\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer()
+	srv.inputMd = path
+	srv.slideNum = 2
+	rec := httptest.NewRecorder()
+	srv.presenter(rec, httptest.NewRequest(http.MethodGet, "/presenter", nil))
+	if srv.currentSlide() != 1 || !strings.Contains(rec.Body.String(), "Only slide") || !strings.Contains(rec.Body.String(), "1/1") {
+		t.Fatalf("shortened deck was not clamped: slide %d, body %s", srv.currentSlide(), rec.Body.String())
+	}
+}
+
+func TestServerReloadAndRenderConcurrently(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "slides.md")
+	if err := os.WriteFile(path, []byte("# Current title\nSubtitle\n## Current second\nContent\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	srv := newTestServer()
+	srv.inputMd = path
+	var workers sync.WaitGroup
+	for worker := 0; worker < 4; worker++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for i := 0; i < 100; i++ {
+				srv.reloadSlides()
+				rec := httptest.NewRecorder()
+				srv.serveSlide(rec, 2, false)
+				if rec.Code != http.StatusOK {
+					t.Errorf("render status = %d", rec.Code)
+					return
+				}
+			}
+		}()
+	}
+	workers.Wait()
 }

@@ -168,10 +168,10 @@ func renderHTML(mergedLines string) string {
 }
 
 var (
-	h1            = regexp.MustCompile(`^[\s]*#\s.*$`)
-	h2            = regexp.MustCompile(`^[\s]*##\s.*$`)
-	startNotes    = regexp.MustCompile("^:notes-start")
-	endNotes      = regexp.MustCompile("^:notes-end")
+	h1             = regexp.MustCompile(`^[\s]*#\s.*$`)
+	h2             = regexp.MustCompile(`^[\s]*##\s.*$`)
+	startNotes     = regexp.MustCompile("^:notes-start")
+	endNotes       = regexp.MustCompile("^:notes-end")
 	themeDirective = regexp.MustCompile(`<!--\s*theme:\s*([A-Za-z0-9_-]+)\s*-->`)
 )
 
